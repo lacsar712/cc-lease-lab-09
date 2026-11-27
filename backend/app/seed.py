@@ -41,8 +41,33 @@ CREATE TABLE IF NOT EXISTS 心跳 (
   时刻 TEXT NOT NULL,
   结果 TEXT NOT NULL DEFAULT '成功',
   延迟毫秒 INTEGER NOT NULL DEFAULT 0,
+  延时秒数 INTEGER NOT NULL DEFAULT 0,
+  规秒数 INTEGER NOT NULL DEFAULT 0,
+  规版本 INTEGER NOT NULL DEFAULT 0,
+  规指纹 TEXT NOT NULL DEFAULT '',
   说明 TEXT NOT NULL DEFAULT '',
   FOREIGN KEY (租约号) REFERENCES 租约(租约号)
+);
+CREATE TABLE IF NOT EXISTS 租账规版本 (
+  版本号 INTEGER PRIMARY KEY,
+  指纹 TEXT NOT NULL,
+  时刻 TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS 租账规归档 (
+  编号 INTEGER PRIMARY KEY AUTOINCREMENT,
+  版本号 INTEGER NOT NULL,
+  指纹 TEXT NOT NULL,
+  规内容 TEXT NOT NULL,
+  归档时 TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS 旁路切流册 (
+  编号 INTEGER PRIMARY KEY AUTOINCREMENT,
+  时刻 TEXT NOT NULL,
+  旧版本 INTEGER NOT NULL,
+  新版本 INTEGER NOT NULL,
+  旧指纹 TEXT NOT NULL,
+  新指纹 TEXT NOT NULL,
+  变更键 TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS 回收匣 (
   回收号 TEXT PRIMARY KEY,
@@ -89,10 +114,52 @@ def _留痕(conn, 操作: str, 租约号: str = "", 池键: str = "", 详情: st
     )
 
 
+def _迁移心跳列(conn) -> None:
+    """旧库补列：换版前的库没有规口径列，补空口径默认值。"""
+    have = {r["name"] for r in conn.execute("PRAGMA table_info(心跳)").fetchall()}
+    补 = [
+        ("延时秒数", "INTEGER NOT NULL DEFAULT 0"),
+        ("规秒数", "INTEGER NOT NULL DEFAULT 0"),
+        ("规版本", "INTEGER NOT NULL DEFAULT 0"),
+        ("规指纹", "TEXT NOT NULL DEFAULT ''"),
+    ]
+    for 列, 定义 in 补:
+        if 列 not in have:
+            conn.execute(f"ALTER TABLE 心跳 ADD COLUMN {列} {定义}")
+
+
+def _补续约窗键(conn) -> None:
+    """旧库补现行规键：按旧版默认租期分钟 // 4 分钟折算为秒，并落首版认规指纹。"""
+    from app.services import 校验
+
+    row = conn.execute("SELECT 值 FROM 租账规 WHERE 键=?", (校验.续约窗键,)).fetchone()
+    if not row:
+        秒数 = 校验.默认续约窗秒数
+        旧租期 = conn.execute(
+            "SELECT 值 FROM 租账规 WHERE 键='默认租期分钟'"
+        ).fetchone()
+        try:
+            if 旧租期:
+                秒数 = max(1, int(旧租期["值"]) // 4) * 60
+        except (TypeError, ValueError):
+            秒数 = 校验.默认续约窗秒数
+        conn.execute(
+            "INSERT INTO 租账规(键,值) VALUES (?,?)",
+            (校验.续约窗键, str(秒数)),
+        )
+    规 = {r["键"]: r["值"] for r in conn.execute("SELECT 键,值 FROM 租账规").fetchall()}
+    if not conn.execute("SELECT 1 FROM 租账规版本 LIMIT 1").fetchone():
+        conn.execute(
+            "INSERT INTO 租账规版本(版本号,指纹,时刻) VALUES (?,?,?)",
+            (0, 校验.规指纹(规), 此刻()),
+        )
+
+
 def 初始化库() -> None:
     conn = 连接()
     try:
         conn.executescript(建表)
+        _迁移心跳列(conn)
         n = conn.execute("SELECT COUNT(*) FROM 用户").fetchone()[0]
         if n == 0:
             conn.execute(
@@ -104,6 +171,7 @@ def 初始化库() -> None:
                 ("心跳宽限分钟", "15"),
                 ("回收策略", "到期进匣待处置"),
                 ("允许超额申领", "0"),
+                ("续约窗秒数", "1800"),
             ]
             for 键, 值 in 规:
                 conn.execute("INSERT INTO 租账规(键,值) VALUES (?,?)", (键, 值))
@@ -238,6 +306,7 @@ def 初始化库() -> None:
                 ),
             )
             _留痕(conn, "系统播种", 详情="初始资源池与样例租约")
+        _补续约窗键(conn)
         conn.commit()
     finally:
         conn.close()

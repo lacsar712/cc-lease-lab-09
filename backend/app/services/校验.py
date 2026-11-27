@@ -1,9 +1,21 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from datetime import datetime, timezone
 
 键模式 = re.compile(r"^[a-z0-9][a-z0-9\-\.]{1,48}$", re.I)
+
+续约窗键 = "续约窗秒数"
+# 旧版成功延时取「默认租期分钟 // 4」分钟，旧库补键时按此折算，避免升级静默缩短窗口。
+默认续约窗秒数 = 30 * 60
+
+
+def 规指纹(规: dict) -> str:
+    """现行租账规的认规指纹：同规同纹，换规换纹。"""
+    payload = json.dumps(规, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
 
 
 def 非空(字段: str, 值) -> str:

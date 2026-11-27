@@ -11,6 +11,15 @@ async function 填租约下拉() {
   }
 }
 
+async function 填现行规() {
+  const v = await 租约台.getJSON('/api/规版本');
+  document.getElementById('续约窗').value = v.续约窗秒数;
+  document.getElementById('现行规').textContent =
+    '现行规 v' + v.版本号 + ' · 认规指纹 ' + v.指纹 + ' · 续约窗 ' + v.续约窗秒数 + ' 秒' +
+    (v.规一致 ? '' : ' · 规约与指纹不一致');
+  return v;
+}
+
 async function 刷新心跳() {
   const rows = await 租约台.getJSON('/api/心跳');
   const tb = document.getElementById('心跳表');
@@ -22,7 +31,10 @@ async function 刷新心跳() {
       '<td>' + 租约台.安全文本(r.租约号) + '</td>' +
       '<td>' + 租约台.安全文本(租约台.格式化时刻(r.时刻)) + '</td>' +
       '<td>' + 租约台.安全文本(r.结果) + '</td>' +
-      '<td>' + 租约台.安全文本(r.延迟毫秒) + '</td>';
+      '<td>' + 租约台.安全文本(r.延迟毫秒) + '</td>' +
+      '<td>' + 租约台.安全文本(r.延时秒数) + '</td>' +
+      '<td>' + 租约台.安全文本(r.规秒数) + '</td>' +
+      '<td>' + 租约台.安全文本(r.规版本) + ' · ' + 租约台.安全文本(r.规指纹) + '</td>';
     tb.appendChild(tr);
   }
 }
@@ -32,14 +44,18 @@ async function 发(失败) {
   try {
     const rep = await 租约台.postJSON('/api/心跳', {
       租约号: document.getElementById('心跳租约').value,
-      延长分钟: Number(document.getElementById('延长分').value),
       模拟失败: 失败,
     });
-    msg.textContent = '结果 ' + rep.结果 + (rep.新到期时刻 ? ' 新到期 ' + 租约台.格式化时刻(rep.新到期时刻) : '');
+    msg.textContent =
+      '结果 ' + rep.结果 +
+      (rep.新到期时刻 ? ' 新到期 ' + 租约台.格式化时刻(rep.新到期时刻) : '') +
+      (rep.延时秒数 ? ' · 延时 ' + rep.延时秒数 + ' 秒 · 规 v' + rep.规版本 + ' ' + rep.规指纹 : '');
     await 刷新心跳();
     await 填租约下拉();
+    await 填现行规();
   } catch (e) {
     msg.textContent = e.message;
+    await 填现行规();
   }
 }
 
@@ -47,4 +63,5 @@ document.getElementById('心跳钮').onclick = () => 发(false);
 document.getElementById('失败钮').onclick = () => 发(true);
 
 填租约下拉();
+填现行规();
 刷新心跳();

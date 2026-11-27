@@ -19,10 +19,23 @@ def test_申领与心跳():
         {"池键": "pool-compute", "租户": "pytest-team", "租期分钟": 90, "立即生效": True}
     )
     lid = ev["租约号"]
-    hb = 续约.发心跳({"租约号": lid, "延长分钟": 20})
+    hb = 续约.发心跳({"租约号": lid})
     assert hb["结果"] == "成功"
+    assert hb["延时秒数"] == 说明.当前规版本()["续约窗秒数"]
     row = 说明.租约一条(lid)
     assert row["状态"] == "已续约"
+
+
+def test_旧版延长分钟被拒():
+    ev = 租约.申领(
+        {"池键": "pool-compute", "租户": "pytest-legacy", "租期分钟": 30, "立即生效": True}
+    )
+    try:
+        续约.发心跳({"租约号": ev["租约号"], "延长分钟": 20})
+    except ValueError as e:
+        assert "续约窗秒数" in str(e)
+    else:
+        raise AssertionError("旧版延长分钟未拒")
 
 
 def test_互证报告():

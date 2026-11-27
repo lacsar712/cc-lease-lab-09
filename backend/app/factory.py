@@ -100,6 +100,25 @@ def create_app() -> FastAPI:
         except ValueError as e:
             return JSONResponse({"错误": str(e)}, status_code=400)
 
+    @app.get("/api/规版本")
+    def api_规版本():
+        现行 = 说明.当前规版本()
+        return {
+            "版本号": 现行["版本号"],
+            "指纹": 现行["指纹"],
+            "算指纹": 现行["算指纹"],
+            "规一致": 现行["规一致"],
+            "续约窗秒数": 现行["续约窗秒数"],
+        }
+
+    @app.get("/api/切流册")
+    def api_切流册():
+        return 说明.切流册()
+
+    @app.get("/api/规归档")
+    def api_规归档():
+        return 说明.规归档()
+
     @app.get("/api/资源池")
     def api_资源池():
         return 说明.资源池列表()
